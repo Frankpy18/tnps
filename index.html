@@ -1,0 +1,2289 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Ejecutivo TNPS</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* ESTILOS BÁSICOS */
+        :root { --primary: #0f172a; --secondary: #334155; --accent: #2563eb; --bg-body: #f1f5f9; --bg-card: #ffffff; }
+        body { font-family: 'Roboto', sans-serif; background-color: var(--bg-body); color: #1e293b; margin: 0; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        
+        /* HEADER & FILTROS */
+        header { text-align: center; margin-bottom: 30px; }
+        .control-panel { 
+            background: var(--bg-card); padding: 25px; border-radius: 12px; 
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); 
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; 
+        }
+        .input-group { display: flex; flex-direction: column; position: relative; }
+        label { font-size: 0.85rem; font-weight: 600; color: var(--secondary); margin-bottom: 8px; text-transform: uppercase; }
+        select, input { padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; width: 100%; box-sizing: border-box; }
+        select:focus, input:focus { outline: none; border-color: var(--accent); }
+
+        /* --- ESTILOS DEL BUSCADOR DINÁMICO (IMPORTANTE) --- */
+        #search-results-list {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            width: 100%;
+            background: white;
+            border: 1px solid #cbd5e1;
+            border-top: none;
+            border-radius: 0 0 8px 8px;
+            max-height: 250px;
+            overflow-y: auto;
+            z-index: 1000;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            display: none; /* Oculto por defecto */
+        }
+
+        .search-suggestion {
+            padding: 12px 15px;
+            cursor: pointer;
+            border-bottom: 1px solid #f1f5f9;
+            transition: background 0.2s;
+            font-size: 0.95rem;
+        }
+
+        .search-suggestion:hover {
+            background-color: #eff6ff; /* Azul muy claro al pasar el mouse */
+            color: var(--accent);
+            font-weight: 500;
+        }
+
+        .search-suggestion:last-child { border-bottom: none; }
+
+        /* DASHBOARD GRID */
+        #dashboard-view { display: none; margin-top: 30px; animation: fadeIn 0.5s; }
+        .asesor-info { text-align: center; margin-bottom: 25px; }
+        .dashboard-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; }
+        .card { background: var(--bg-card); border-radius: 16px; padding: 30px; text-align: center; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.05); }
+        
+        /* GAUGE & HISTORIAL */
+        .chart-container { position: relative; height: 250px; display: flex; justify-content: center; }
+        .tnps-value-display { font-size: 3.5rem; font-weight: 700; margin-top: -40px; display: block; }
+        .history-row { display: flex; justify-content: space-between; padding: 15px; margin-bottom: 10px; background: #f8fafc; border-radius: 8px; border-left: 5px solid #ccc; }
+        .text-success { color: #10b981; } .text-danger { color: #ef4444; }
+        .border-success { border-left-color: #10b981; } .border-danger { border-left-color: #ef4444; }
+        
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @media (max-width: 768px) { .dashboard-grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>Monitor Ejecutivo TNPS</h1>
+        </header>
+
+        <div class="control-panel">
+            <div class="input-group">
+                <label>Supervisor</label>
+                <select id="selectSupervisor" onchange="actualizarFiltros()">
+                    <option value="">Todos</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>Modalidad</label>
+                <select id="selectMonitor" onchange="actualizarFiltros()">
+                    <option value="">Todos</option>
+                </select>
+            </div>
+
+            <div class="input-group">
+                <label>Buscar Asesor (Nombre)</label>
+                <input type="text" id="inputAsesor" placeholder="Escribe para buscar..." autocomplete="off">
+                <div id="search-results-list"></div>
+            </div>
+        </div>
+
+        <div id="dashboard-view">
+            <div class="asesor-info">
+                <h2 id="dispName">-</h2>
+                <small>Sup: <span id="dispSup"></span> | Mon: <span id="dispMon"></span></small>
+            </div>
+
+            <div class="dashboard-grid">
+                <div class="card">
+                    <h3>TNPS Actual</h3>
+                    <div class="chart-container"><canvas id="tnpsChart"></canvas></div>
+                    <div id="valTNPS" class="tnps-value-display">-</div>
+                    <div style="margin-top:10px;">Meta: <strong>82%</strong> <span id="iconMeta"></span></div>
+                </div>
+
+                <div class="card">
+                    <h3>Tendencia (Últimas 2 Notas)</h3>
+                    <div id="histP1" class="history-row">
+                        <div style="text-align:left;"><small>Evaluación 1</small><br><b id="dateP1">-</b></div>
+                        <div style="font-size:1.5rem; font-weight:700;" id="scoreP1">-</div>
+                    </div>
+                    <div id="histP2" class="history-row">
+                        <div style="text-align:left;"><small>Evaluación 2</small><br><b id="dateP2">-</b></div>
+                        <div style="font-size:1.5rem; font-weight:700;" id="scoreP2">-</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ---------------------------------------------------------
+        // 1. ZONA DE DATOS: PEGA AQUÍ DENTRO TU ARRAY DEL JSON
+        // ---------------------------------------------------------
+        const rawData = [
+ {
+  "ASESOR": "AARON MATEO QUISPE TASA",
+  "F1": 46031,
+  "P1": 0.333333333333333,
+  "F2": 46030,
+  "P2": 1,
+  "TNPS ACTUAL": 0.7,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ABANTO ARBOLEDA JOSE CARLOS",
+  "F1": 46048,
+  "P1": 0.714285714285714,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.801587301587302,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "ADRIANA CONSUELO TEJADA QUILLAOS",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.714285714285714,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ALBIERI SAHID DURAN RIOS",
+  "F1": 46038,
+  "P1": 1,
+  "F2": 46037,
+  "P2": 0.333333333333333,
+  "TNPS ACTUAL": 0.857142857142857,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ALDO FRANCISCO RAMOS BARBARAN",
+  "F1": 46025,
+  "P1": 1,
+  "F2": 46024,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ALDRICK ADRIANO YACILA MORALES",
+  "F1": 46032,
+  "P1": 1,
+  "F2": 46031,
+  "P2": 1,
+  "TNPS ACTUAL": 0.666666666666667,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ALEJANDRA CARDENAS AGUIRRE",
+  "F1": 46046,
+  "P1": 1,
+  "F2": 46045,
+  "P2": 0.875,
+  "TNPS ACTUAL": 0.916666666666667,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "AMELIA PATRICIA ARRATEA CASTILLO",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ANALI LESLIE VADILLO RAMIREZ",
+  "F1": 46036,
+  "P1": 0,
+  "F2": 46035,
+  "P2": 1,
+  "TNPS ACTUAL": 0.888888888888889,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ANDREW KENNETH DELGADO BERAUN",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 0.8,
+  "TNPS ACTUAL": 0.851851851851852,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ANGELA ROMMY LUMBRE PALACIOS",
+  "F1": 46048,
+  "P1": 0,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.5,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ANGIE ARACELY OJEDA SILUPU",
+  "F1": 46027,
+  "P1": 1,
+  "F2": 46025,
+  "P2": 1,
+  "TNPS ACTUAL": 0.866666666666667,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ANGIE CRISTAL ESTRADA ANCAJIMA",
+  "F1": 46036,
+  "P1": 1,
+  "F2": 46035,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ANTHONY JUNIOR LOPEZ FARFAN",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.714285714285714,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "AROTINCO LOPEZ BETSABE DAYANNA",
+  "F1": 46027,
+  "P1": 0.714285714285714,
+  "F2": 46025,
+  "P2": 1,
+  "TNPS ACTUAL": 0.765957446808511,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ASENCIOS JULCA HEYDI MERCEDES",
+  "F1": 46048,
+  "P1": 0.5,
+  "F2": 46047,
+  "P2": -0.2,
+  "TNPS ACTUAL": 0.454545454545455,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "ASHLEY DAYANA ANICAMA VIZCARRA",
+  "F1": 46041,
+  "P1": 1,
+  "F2": 46039,
+  "P2": 1,
+  "TNPS ACTUAL": 0.75,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "AUSY JORYETH BENITES ARELLANO",
+  "F1": 46027,
+  "P1": 0.714285714285714,
+  "F2": 46025,
+  "P2": 1,
+  "TNPS ACTUAL": 0.8,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "AZAÑERO RAMOS MIGUEL ESTEBAN",
+  "F1": 46048,
+  "P1": 0.85,
+  "F2": 46046,
+  "P2": 0.9,
+  "TNPS ACTUAL": 0.733812949640288,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "BENITES ARELLANO AUSY JORYETH",
+  "F1": 46046,
+  "P1": 0.5,
+  "F2": 46045,
+  "P2": 0.714285714285714,
+  "TNPS ACTUAL": 0.803030303030303,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "BENJAMIN JEREMIAS SANCHEZ MEZA",
+  "F1": 46032,
+  "P1": 0.625,
+  "F2": 46031,
+  "P2": 0.75,
+  "TNPS ACTUAL": 0.785714285714286,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "BERNACHEA JAVIER BERNARDO FORTUNATO",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 0.8,
+  "TNPS ACTUAL": 0.704918032786885,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "BETSABE DAYANNA AROTINCO LOPEZ",
+  "F1": 46045,
+  "P1": 0.75,
+  "F2": 46044,
+  "P2": 0.555555555555556,
+  "TNPS ACTUAL": 0.647058823529412,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "BON CHARLES ISMINIO BLAS",
+  "F1": 46036,
+  "P1": 0.25,
+  "F2": 46035,
+  "P2": 0.333333333333333,
+  "TNPS ACTUAL": 0.266666666666667,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "BRUNO FABIAN CAMPOS MANNUCCI",
+  "F1": 46025,
+  "P1": 0.75,
+  "F2": 46024,
+  "P2": 1,
+  "TNPS ACTUAL": 0.9,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "BUSTAMANTE MONDRAGON BLANCA ROSA",
+  "F1": 46048,
+  "P1": 0.833333333333333,
+  "F2": 46047,
+  "P2": 0.882352941176471,
+  "TNPS ACTUAL": 0.740845070422535,
+  "SUPERVISOR DE OPERACIONES": "SOTELO JARA GERALDINE AMALIA",
+  "MONITOR DE CALIDAD": "PRESENCIAL",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "CABANILLAS LOPEZ GIANELLA KIARA",
+  "F1": 46048,
+  "P1": 0.714285714285714,
+  "F2": 46047,
+  "P2": 1,
+  "TNPS ACTUAL": 0.873684210526316,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "CALDERON SOTO HELBER OSWALDO",
+  "F1": 46048,
+  "P1": 0.727272727272727,
+  "F2": 46047,
+  "P2": 0.909090909090909,
+  "TNPS ACTUAL": 0.814241486068111,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "CAMPOS MANNUCCI BRUNO FABIAN",
+  "F1": 46048,
+  "P1": 0.952380952380952,
+  "F2": 46046,
+  "P2": 0.636363636363636,
+  "TNPS ACTUAL": 0.76953125,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "CARLA CRISTINA BETANCOURT CUYA",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.769230769230769,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "CARLOS JAVIER SOLIS CASTRO",
+  "F1": 46045,
+  "P1": 0.2,
+  "F2": 46044,
+  "P2": 0.666666666666667,
+  "TNPS ACTUAL": 0.72,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "CARMEN JULIA CASTILLO ACUÑA",
+  "F1": 46025,
+  "P1": 0.666666666666667,
+  "F2": 46024,
+  "P2": 0.25,
+  "TNPS ACTUAL": 0.428571428571429,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "CASTILLO ACUÑA CARMEN JULIA",
+  "F1": 46048,
+  "P1": 0.666666666666667,
+  "F2": 46047,
+  "P2": 1,
+  "TNPS ACTUAL": 0.862903225806452,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "CASTRO ANCAJIMA DANNY",
+  "F1": 46048,
+  "P1": 0.571428571428571,
+  "F2": 46047,
+  "P2": 0.777777777777778,
+  "TNPS ACTUAL": 0.751633986928105,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "CHAVEZ CARRERA DE HARO ROCIO DEL PILAR",
+  "F1": 46048,
+  "P1": 0.923076923076923,
+  "F2": 46046,
+  "P2": 0.8,
+  "TNPS ACTUAL": 0.841201716738197,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "CHAVEZ JAMANCA MARK REMY",
+  "F1": 46048,
+  "P1": 0.777777777777778,
+  "TNPS ACTUAL": 0.777777777777778,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "CHAVEZ OLANO MARIA ISABEL",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46047,
+  "P2": 0.625,
+  "TNPS ACTUAL": 0.854054054054054,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "CHAVEZ SANTA MARIA SUSAN ABIGAIL",
+  "F1": 46048,
+  "P1": 0.9,
+  "F2": 46047,
+  "P2": 0.8,
+  "TNPS ACTUAL": 0.797101449275362,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "CHRISTIAN ROBERT MEZA FLORES",
+  "F1": 46046,
+  "P1": 0.8,
+  "F2": 46045,
+  "P2": 1,
+  "TNPS ACTUAL": 0.866666666666667,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "CHUCTAYA CHOQUE VLADIMIR EDGARD",
+  "F1": 46048,
+  "P1": 0.694444444444444,
+  "F2": 46047,
+  "P2": 0.95,
+  "TNPS ACTUAL": 0.772972972972973,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "CINDY DEISY MENDOZA IBARRA",
+  "F1": 46036,
+  "P1": 1,
+  "F2": 46035,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "CINDY RAMIREZ LARA",
+  "F1": 46025,
+  "P1": 0,
+  "TNPS ACTUAL": 0,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "CISNEROS DE LA PEÑA ELIAS RICARDO",
+  "F1": 46048,
+  "P1": 0.875,
+  "F2": 46046,
+  "P2": 0.764705882352941,
+  "TNPS ACTUAL": 0.862745098039216,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "CLAUDIA CLAUDIA SANDOVAL SANDOVAL",
+  "F1": 46048,
+  "P1": 0.8,
+  "F2": 46046,
+  "P2": 0,
+  "TNPS ACTUAL": 0.769230769230769,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "CONDORI NINASIVINCHA VERONICA",
+  "F1": 46048,
+  "P1": 0.8,
+  "F2": 46045,
+  "P2": 1,
+  "TNPS ACTUAL": 0.803617571059432,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "CORSO MARIANO KATHERINE LOURDES",
+  "F1": 46047,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 0.5,
+  "TNPS ACTUAL": 0.693877551020408,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "DAVILA GUERRERO INGRIDT ELIZABETH",
+  "F1": 46047,
+  "P1": 0.75,
+  "F2": 46045,
+  "P2": 1,
+  "TNPS ACTUAL": 0.860759493670886,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "DE LA CRUZ CAMACHO KARINA ELIZABETH",
+  "F1": 46048,
+  "P1": 0.925925925925926,
+  "F2": 46046,
+  "P2": 0.5,
+  "TNPS ACTUAL": 0.76530612244898,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "DE LA CRUZ GOMEZ MARYORI ELIZABETH",
+  "F1": 46048,
+  "P1": 0.4,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.794736842105263,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "DEYSI FIORELLA ABRAMONTE RIVAS",
+  "F1": 46024,
+  "P1": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "DIAZ VEGA LIAM JAMIR",
+  "F1": 46033,
+  "P1": 0.4,
+  "F2": 46031,
+  "P2": 0.666666666666667,
+  "TNPS ACTUAL": 0.803571428571429,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "PRESENCIAL",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "EDA MARIBEL DEPAZ SALDARRIAGA",
+  "F1": 46046,
+  "P1": 1,
+  "F2": 46045,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "EDSON DAVID MARQUEZ FAJARDO",
+  "F1": 46032,
+  "P1": 1,
+  "F2": 46031,
+  "P2": 0.833333333333333,
+  "TNPS ACTUAL": 0.888888888888889,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ELIZABET MARIA QUISPE ASTOPILLO",
+  "F1": 46032,
+  "P1": 1,
+  "F2": 46031,
+  "P2": -1,
+  "TNPS ACTUAL": 0.5,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ELIZABETH GIANEYRA CORDOVA MANRIQUE",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "EMELYN VICTORIA LARA TINOCO",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.818181818181818,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ESPEJO PUMAYALI VICTOR HUGO",
+  "F1": 46048,
+  "P1": 0.615384615384615,
+  "F2": 46046,
+  "P2": 0.642857142857143,
+  "TNPS ACTUAL": 0.713541666666667,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "ESPINOZA TORRES DITTER",
+  "F1": 46048,
+  "P1": 0.857142857142857,
+  "F2": 46047,
+  "P2": 0.818181818181818,
+  "TNPS ACTUAL": 0.820143884892086,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "ESSY QUINTANA ARIAS",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.8,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ESTHEFANY AURORA ROJAS RAMIREZ",
+  "F1": 46032,
+  "P1": 0.333333333333333,
+  "F2": 46031,
+  "P2": 0.875,
+  "TNPS ACTUAL": 0.648648648648649,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "EUSTAQUIO VEGA MONICA ROCIO",
+  "F1": 46041,
+  "P1": 0.666666666666667,
+  "F2": 46040,
+  "P2": 1,
+  "TNPS ACTUAL": 0.72972972972973,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "EVELIN KARINA MANTARI ROBLES",
+  "F1": 46048,
+  "P1": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "EVELYNG KATIANA SUAREZ RUIZ",
+  "F1": 46048,
+  "P1": 0.5,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.714285714285714,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "FERNANDEZ CORREA FLOR DE MARIA",
+  "F1": 46048,
+  "P1": 0.888888888888889,
+  "F2": 46047,
+  "P2": 0.833333333333333,
+  "TNPS ACTUAL": 0.752212389380531,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "FERNANDEZ NINAQUISPE HERTWIG JUAN",
+  "F1": 46048,
+  "P1": 0.125,
+  "F2": 46046,
+  "P2": 0.666666666666667,
+  "TNPS ACTUAL": 0.666666666666667,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "FLORES OLIVOS DIANA LISBETH",
+  "F1": 46048,
+  "P1": 0.888888888888889,
+  "F2": 46047,
+  "P2": 1,
+  "TNPS ACTUAL": 0.828571428571429,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "FLORES POMA NICOL KATERINE",
+  "F1": 46048,
+  "P1": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "FLORES SOTELO FERNANDO CHRISTOPHER",
+  "F1": 46028,
+  "P1": 0.866666666666667,
+  "F2": 46027,
+  "P2": 1,
+  "TNPS ACTUAL": 0.916666666666667,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "PRESENCIAL",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "FLORIAN HIDALGO MARTHA JACKELINE",
+  "F1": 46048,
+  "P1": 0.428571428571429,
+  "F2": 46046,
+  "P2": 0.75,
+  "TNPS ACTUAL": 0.789473684210526,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "GABRIELA DELCARMEN NAVAS BULT",
+  "F1": 46045,
+  "P1": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "GERALDIN IDALINA ROJAS RAMOS",
+  "F1": 46043,
+  "P1": 1,
+  "F2": 46042,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "GISMONDI ESPINOZA SONIA JANET",
+  "F1": 46048,
+  "P1": 0.4,
+  "F2": 46046,
+  "P2": 0.733333333333333,
+  "TNPS ACTUAL": 0.725,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "GISSELLA JANETT MORALES TRINIDAD",
+  "F1": 46048,
+  "P1": 0.6,
+  "F2": 46046,
+  "P2": 0.888888888888889,
+  "TNPS ACTUAL": 0.766666666666667,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "GLADIS OLINDA ZAPATA MAZA",
+  "F1": 46039,
+  "P1": 0,
+  "F2": 46038,
+  "P2": 1,
+  "TNPS ACTUAL": 0.666666666666667,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "GOMEZ SANCHEZ JUDITH DEL PILAR",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.884758364312268,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "GUILLEN ZEVALLOS LIZBETH",
+  "F1": 46048,
+  "P1": 0.8,
+  "F2": 46047,
+  "P2": 1,
+  "TNPS ACTUAL": 0.818181818181818,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "HERTWIG JUAN FERNANDEZ NINAQUISPE",
+  "F1": 46025,
+  "P1": 0.714285714285714,
+  "F2": 46024,
+  "P2": 1,
+  "TNPS ACTUAL": 0.833333333333333,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "HEYDI MERCEDES ASENCIOS JULCA",
+  "F1": 46039,
+  "P1": 1,
+  "F2": 46038,
+  "P2": 0.625,
+  "TNPS ACTUAL": 0.863636363636364,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "HUAMAN GALLEGOS LUIS ANGEL",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.778625954198473,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "HUERE VASCO SANDY CELENE",
+  "F1": 46048,
+  "P1": 0.894736842105263,
+  "F2": 46047,
+  "P2": 0.8,
+  "TNPS ACTUAL": 0.861940298507463,
+  "SUPERVISOR DE OPERACIONES": "SOTELO JARA GERALDINE AMALIA",
+  "MONITOR DE CALIDAD": "PRESENCIAL",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "IBARRA VIVAS GRACE ELIZABETH",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 0.923076923076923,
+  "TNPS ACTUAL": 0.835403726708075,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "INGRIDT ELIZABETH DAVILA GUERRERO",
+  "F1": 46027,
+  "P1": 0.5,
+  "F2": 46025,
+  "P2": 1,
+  "TNPS ACTUAL": 0.666666666666667,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "IVONNE JURLISSA VICTORIA CHUMPITAZ LOPEZ",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.8,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "JASSON ANGEL MONGE LOPEZ",
+  "F1": 46041,
+  "P1": 0.571428571428571,
+  "F2": 46038,
+  "P2": 0.5,
+  "TNPS ACTUAL": 0.583333333333333,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "JAVIER ANDRES BALLADARES GALLEGOS",
+  "F1": 46048,
+  "P1": 0.8,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.785714285714286,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "JOSE ANDRES CALDERON ALIAGA",
+  "F1": 46048,
+  "P1": 0.5,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.545454545454545,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "JOSE MANUEL CABREJOS SAAVEDRA",
+  "F1": 46048,
+  "P1": 0.769230769230769,
+  "F2": 46046,
+  "P2": 0.857142857142857,
+  "TNPS ACTUAL": 0.833333333333333,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "JUAN CARLOS ALIAGA VILCHEZ",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "KELLY ANGEL GUTIERREZ",
+  "F1": 46025,
+  "P1": 1,
+  "F2": 46024,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "KIARA SOLANGE POMIANO LLAMOCCA",
+  "F1": 46048,
+  "P1": 0.714285714285714,
+  "F2": 46046,
+  "P2": 0.714285714285714,
+  "TNPS ACTUAL": 0.705882352941177,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "LA MATTA RUIZ GIANFRANCO",
+  "F1": 46045,
+  "P1": 0.909090909090909,
+  "F2": 46044,
+  "P2": 0.642857142857143,
+  "TNPS ACTUAL": 0.815384615384615,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "LANCHO PEÑA LENIN ERICK",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 0.75,
+  "TNPS ACTUAL": 0.842105263157895,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "LENIN ERICK LANCHO PEÑA",
+  "F1": 46041,
+  "P1": 1,
+  "F2": 46039,
+  "P2": 1,
+  "TNPS ACTUAL": 0.5,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "LEON DAVALOS ANA GLORIA",
+  "F1": 46048,
+  "P1": 0.894736842105263,
+  "F2": 46047,
+  "P2": 0.933333333333333,
+  "TNPS ACTUAL": 0.752808988764045,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "LESLIE AGUILAR MORALES",
+  "F1": 46039,
+  "P1": 1,
+  "F2": 46038,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "LLONTOP SARDON MANUEL EDUARDO",
+  "F1": 46048,
+  "P1": 0.454545454545455,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.71969696969697,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "LUCERO JESEBEL AGUILAR CORDOVA",
+  "F1": 46046,
+  "P1": 0.5,
+  "F2": 46045,
+  "P2": 1,
+  "TNPS ACTUAL": 0.75,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "LUIS DAVID QUISPE RODRIGUEZ",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.882352941176471,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "LUIS FERNANDO PACHO CRUZ",
+  "F1": 46039,
+  "P1": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MAGYURI YUSABET MONTALVO TAPARA",
+  "F1": 46046,
+  "P1": 1,
+  "F2": 46045,
+  "P2": 1,
+  "TNPS ACTUAL": 0.761904761904762,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MANUEL EDUARDO LLONTOP SARDON",
+  "F1": 46027,
+  "P1": 1,
+  "F2": 46025,
+  "P2": 0,
+  "TNPS ACTUAL": 0.909090909090909,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MARCELO ESCUDERO ANDREA ELIZABETH",
+  "F1": 46046,
+  "P1": 1,
+  "F2": 46045,
+  "P2": 0.714285714285714,
+  "TNPS ACTUAL": 0.779166666666667,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "MARIA FERNANDA MEZA LIZANA",
+  "F1": 46025,
+  "P1": 1,
+  "F2": 46024,
+  "P2": 0.857142857142857,
+  "TNPS ACTUAL": 0.909090909090909,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MARIA ISABEL MIRANDA CAMACHO",
+  "F1": 46046,
+  "P1": 1,
+  "F2": 46045,
+  "P2": -1,
+  "TNPS ACTUAL": -0.5,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MARIANA CRISTINA SILVA CACERES",
+  "F1": 46048,
+  "P1": 0.818181818181818,
+  "F2": 46046,
+  "P2": 0.6,
+  "TNPS ACTUAL": 0.727272727272727,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MARK REMY CHAVEZ JAMANCA",
+  "F1": 46045,
+  "P1": 1,
+  "F2": 46044,
+  "P2": 1,
+  "TNPS ACTUAL": 0.909090909090909,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MARQUEZ FAJARDO EDSON DAVID",
+  "F1": 46042,
+  "P1": 0.909090909090909,
+  "F2": 46041,
+  "P2": 0.947368421052632,
+  "TNPS ACTUAL": 0.838095238095238,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "MARTHA JACKELINE FLORIAN HIDALGO",
+  "F1": 46039,
+  "P1": 0.5,
+  "F2": 46038,
+  "P2": 0.714285714285714,
+  "TNPS ACTUAL": 0.857142857142857,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MATIAS URIEL CERVANTES GARCIA",
+  "F1": 46048,
+  "P1": 0.941176470588235,
+  "F2": 46046,
+  "P2": 0.833333333333333,
+  "TNPS ACTUAL": 0.844827586206897,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MAYRA JHAEL SILVA VILLANUEVA",
+  "F1": 46048,
+  "P1": 0.6,
+  "F2": 46046,
+  "P2": 0.6,
+  "TNPS ACTUAL": 0.684210526315789,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MENDOZA IBARRA CINDY DEISY",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46047,
+  "P2": 0.5,
+  "TNPS ACTUAL": 0.833333333333333,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "MENDOZA ROMANI LAURA JANETH",
+  "F1": 46028,
+  "P1": 1,
+  "F2": 46027,
+  "P2": 0.333333333333333,
+  "TNPS ACTUAL": 0.6,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "MEZA LIZANA MARIA FERNANDA",
+  "F1": 46048,
+  "P1": 0.2,
+  "F2": 46047,
+  "P2": 1,
+  "TNPS ACTUAL": 0.769230769230769,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "MIRTHA TALIA ATOCHE FIESTAS",
+  "F1": 46046,
+  "P1": 1,
+  "F2": 46045,
+  "P2": 0,
+  "TNPS ACTUAL": 0.5,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MONGE LOPEZ JASSON ANGEL",
+  "F1": 46048,
+  "P1": 0.722222222222222,
+  "F2": 46047,
+  "P2": 0.636363636363636,
+  "TNPS ACTUAL": 0.706896551724138,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "MONRROY MONASTERIO YOELYS EUGENIA",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46047,
+  "P2": 0.666666666666667,
+  "TNPS ACTUAL": 0.86734693877551,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "MONTALVO TAPARA MAGYURI YUSABET",
+  "F1": 46048,
+  "P1": 0.5,
+  "TNPS ACTUAL": 0.5,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "MONZON PALMA ROXANA MERCEDES",
+  "F1": 46048,
+  "P1": 0.75,
+  "F2": 46047,
+  "P2": 0.888888888888889,
+  "TNPS ACTUAL": 0.768421052631579,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "MORAYA DIONISIO KELLY MARISOL",
+  "F1": 46048,
+  "P1": 0.545454545454545,
+  "F2": 46047,
+  "P2": 0.636363636363636,
+  "TNPS ACTUAL": 0.751054852320675,
+  "SUPERVISOR DE OPERACIONES": "SOTELO JARA GERALDINE AMALIA",
+  "MONITOR DE CALIDAD": "PRESENCIAL",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "MOROCHO RIVERA NELLY ANTHUANET",
+  "F1": 46048,
+  "P1": 0,
+  "F2": 46047,
+  "P2": 0.75,
+  "TNPS ACTUAL": 0.771428571428571,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "MUNDARAIN BELLO GREISMAR VANESSA",
+  "F1": 46048,
+  "P1": 0.833333333333333,
+  "F2": 46047,
+  "P2": 0.777777777777778,
+  "TNPS ACTUAL": 0.819875776397516,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "MUÑOZ MONTOYA JOEL ALEXANDER",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.964285714285714,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "MURILLO GUILLERMO JORGE LUIS",
+  "F1": 46048,
+  "P1": 0.882352941176471,
+  "F2": 46047,
+  "P2": 0.583333333333333,
+  "TNPS ACTUAL": 0.797101449275362,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "NAGIELY SANDOVAL HURTADO",
+  "F1": 46048,
+  "P1": -1,
+  "F2": 46046,
+  "P2": 0.666666666666667,
+  "TNPS ACTUAL": 0.806451612903226,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "NICOL KATERINE FLORES POMA",
+  "F1": 46046,
+  "P1": 1,
+  "F2": 46045,
+  "P2": 0,
+  "TNPS ACTUAL": 0.44,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "NICOLAS SALVATORE ALBUJAR ACOSTA",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.875,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "NOELIA LIZETH SOTELO AGUIRRE",
+  "F1": 46045,
+  "P1": 1,
+  "F2": 46044,
+  "P2": 0,
+  "TNPS ACTUAL": 0.75,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "OJEDA SILUPU ANGIE ARACELY",
+  "F1": 46045,
+  "P1": 0.416666666666667,
+  "F2": 46044,
+  "P2": 0.75,
+  "TNPS ACTUAL": 0.6875,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "PALOMINO SANCHEZ SELENE ALBINA",
+  "F1": 46045,
+  "P1": 0.5,
+  "F2": 46044,
+  "P2": 0.833333333333333,
+  "TNPS ACTUAL": 0.878787878787879,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "PAOLA DEL CARMEN SERNAQUE ABAD",
+  "F1": 46045,
+  "P1": 1,
+  "F2": 46044,
+  "P2": 1,
+  "TNPS ACTUAL": 0.827586206896552,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "PEREDA ARIAS LUIS CESAR",
+  "F1": 46048,
+  "P1": 0.666666666666667,
+  "F2": 46047,
+  "P2": 0.666666666666667,
+  "TNPS ACTUAL": 0.749034749034749,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "PEREYRA DIESBACK KAREN ROCIO ROCIO",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.8,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "PIZARRO GARCIA MARIA DE FATIMA",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46047,
+  "P2": 0.538461538461538,
+  "TNPS ACTUAL": 0.798029556650246,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "PONCE VALDIVIA NAHOMY MARINA",
+  "F1": 46048,
+  "P1": 0.7,
+  "F2": 46047,
+  "P2": 1,
+  "TNPS ACTUAL": 0.883268482490272,
+  "SUPERVISOR DE OPERACIONES": "SOTELO JARA GERALDINE AMALIA",
+  "MONITOR DE CALIDAD": "PRESENCIAL",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "QUIMPER RAMIREZ MONICA NICOL",
+  "F1": 46048,
+  "P1": 0.5,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.75974025974026,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "QUIÑONEZ MALPARTIDA JESUS LONGINO",
+  "F1": 46048,
+  "P1": 0.6,
+  "F2": 46047,
+  "P2": 0.6875,
+  "TNPS ACTUAL": 0.634146341463415,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "QUIROZ PESCORAN JENNYFER YERALDINE",
+  "F1": 46048,
+  "P1": 0.625,
+  "F2": 46047,
+  "P2": 0.941176470588235,
+  "TNPS ACTUAL": 0.8125,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "QUISPE TASA AARON MATEO",
+  "F1": 46048,
+  "P1": 0,
+  "F2": 46047,
+  "P2": 0.777777777777778,
+  "TNPS ACTUAL": 0.726415094339623,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "RAFAEL MINAYA ANTHONY",
+  "F1": 46048,
+  "P1": 0.928571428571429,
+  "F2": 46046,
+  "P2": 0.764705882352941,
+  "TNPS ACTUAL": 0.78125,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "REGALADO CHINCHAY DIANA CINTIA",
+  "F1": 46048,
+  "P1": 0.923076923076923,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.805054151624549,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "RETO CHUMACERO JENNY LIZBETH",
+  "F1": 46048,
+  "P1": 0.666666666666667,
+  "F2": 46047,
+  "P2": 1,
+  "TNPS ACTUAL": 0.808510638297872,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "REYES ORTIZ GIULIANA SERAFINA",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46047,
+  "P2": 0.6,
+  "TNPS ACTUAL": 0.713178294573643,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "ROBERTO JULIAN SANDOVAL CARO",
+  "F1": 46032,
+  "P1": 0.5,
+  "F2": 46031,
+  "P2": 0.5,
+  "TNPS ACTUAL": 0.607142857142857,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ROJAS GONZALES YOVANNA STEFANY",
+  "F1": 46047,
+  "P1": 0.6,
+  "F2": 46042,
+  "P2": 0.769230769230769,
+  "TNPS ACTUAL": 0.839195979899497,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "ROJAS OBREGON INGRID MARGARETH",
+  "F1": 46048,
+  "P1": 0.952380952380952,
+  "F2": 46046,
+  "P2": 0.666666666666667,
+  "TNPS ACTUAL": 0.815873015873016,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "ROJAS RAMIREZ ESTHEFANY AURORA",
+  "F1": 46048,
+  "P1": 0.857142857142857,
+  "F2": 46047,
+  "P2": 0.727272727272727,
+  "TNPS ACTUAL": 0.802139037433155,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "ROJAS UTURUNCO MARIA FERNANDA",
+  "F1": 46048,
+  "P1": 0.833333333333333,
+  "F2": 46046,
+  "P2": 0.666666666666667,
+  "TNPS ACTUAL": 0.780864197530864,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "RONDOY ORTIZ GEORJDY ALAIN",
+  "F1": 46028,
+  "P1": 0.555555555555556,
+  "F2": 46027,
+  "P2": 1,
+  "TNPS ACTUAL": 0.894736842105263,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "ROSALES QUISPE SAMUEL CESAR",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46047,
+  "P2": 0.5,
+  "TNPS ACTUAL": 0.8,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "ROSALIA MARITE NOBLECILLA PEÑA",
+  "F1": 46048,
+  "P1": 0.909090909090909,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.894736842105263,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ROXANA MAGALI LLAGAS PARRAGUEZ",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ROXANA MERCEDES MONZON PALMA",
+  "F1": 46025,
+  "P1": 1,
+  "F2": 46024,
+  "P2": 0.833333333333333,
+  "TNPS ACTUAL": 0.916666666666667,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "RUTH VANESSA AGUILAR RIVA",
+  "F1": 46048,
+  "P1": 0,
+  "F2": 46045,
+  "P2": 1,
+  "TNPS ACTUAL": 0.6,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "SAID ALEXANDER MORALES CHORRES",
+  "F1": 46046,
+  "P1": 1,
+  "F2": 46045,
+  "P2": 0.666666666666667,
+  "TNPS ACTUAL": 0.8,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "SALAZAR FARIAS YESENIA",
+  "F1": 46048,
+  "P1": 0.666666666666667,
+  "F2": 46046,
+  "P2": 0.888888888888889,
+  "TNPS ACTUAL": 0.75,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "SAMANTHA ANDREA INOFUENTE PORTUGAL",
+  "F1": 46044,
+  "P1": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "SANCHEZ MEZA BENJAMIN JEREMIAS",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.746666666666667,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "SANDOVAL CARO ROBERTO JULIAN",
+  "F1": 46043,
+  "P1": 1,
+  "F2": 46042,
+  "P2": 0.583333333333333,
+  "TNPS ACTUAL": 0.615384615384615,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "SANTOS GAMARRA JACQUELINE JESUS",
+  "F1": 46048,
+  "P1": 0.75,
+  "F2": 46047,
+  "P2": 0.555555555555556,
+  "TNPS ACTUAL": 0.739910313901345,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "SARA RAQUEL PINCHI MACEDO",
+  "F1": 46025,
+  "P1": 0.333333333333333,
+  "F2": 46024,
+  "P2": 0.2,
+  "TNPS ACTUAL": 0.272727272727273,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "SELENE ALBINA PALOMINO SANCHEZ",
+  "F1": 46039,
+  "P1": 1,
+  "F2": 46038,
+  "P2": 1,
+  "TNPS ACTUAL": 0.962962962962963,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "SERNAQUE ABAD PAOLA DEL CARMEN",
+  "F1": 46048,
+  "P1": 0.6,
+  "TNPS ACTUAL": 0.6,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "SEVILLA BETANCOURT YURIMAR YETZABETH",
+  "F1": 46048,
+  "P1": 0.75,
+  "F2": 46046,
+  "P2": 0.75,
+  "TNPS ACTUAL": 0.669856459330144,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "SIN USUARIO",
+  "F1": 46036,
+  "P1": 1,
+  "F2": 46030,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "SOLIS CASTRO CARLOS JAVIER",
+  "F1": 46048,
+  "P1": 0.583333333333333,
+  "TNPS ACTUAL": 0.583333333333333,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "TIRZA ALEJANDRA CALVO PINEDO",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46044,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "TOBAR AYQUIPA YENNY EVELYN",
+  "F1": 46048,
+  "P1": 0.875,
+  "F2": 46047,
+  "P2": 1,
+  "TNPS ACTUAL": 0.821529745042493,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "TOM BRYAN CRUZ BRAVO",
+  "F1": 46048,
+  "P1": 0.625,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.8,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "TORRES QUISPE MELISSA",
+  "F1": 46048,
+  "P1": 0.75,
+  "F2": 46044,
+  "P2": 0.2,
+  "TNPS ACTUAL": 0.741721854304636,
+  "SUPERVISOR DE OPERACIONES": "REYES CALDERON ANDREA BEATRIZ",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "VALERIA VICTORIA CORREA VELARDE",
+  "F1": 46045,
+  "P1": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "VICTOR HUGO ESPEJO PUMAYALI",
+  "F1": 46025,
+  "P1": 0.25,
+  "F2": 46024,
+  "P2": 1,
+  "TNPS ACTUAL": 0.666666666666667,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "VICTOR RENE YUPANQUI LINGAN",
+  "F1": 46045,
+  "P1": 0,
+  "F2": 46044,
+  "P2": 0.5,
+  "TNPS ACTUAL": 0.55,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "VILCA LLANTO PERCY",
+  "F1": 46048,
+  "P1": 0.571428571428571,
+  "F2": 46046,
+  "P2": 0.2,
+  "TNPS ACTUAL": 0.765193370165746,
+  "SUPERVISOR DE OPERACIONES": "SOTELO JARA GERALDINE AMALIA",
+  "MONITOR DE CALIDAD": "PRESENCIAL",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "VLADIMIR EDGARD CHUCTAYA CHOQUE",
+  "F1": 46025,
+  "P1": 0.4,
+  "F2": 46024,
+  "P2": 0.666666666666667,
+  "TNPS ACTUAL": 0.545454545454545,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "YESENIA SALAZAR FARIAS",
+  "F1": 46027,
+  "P1": 0.333333333333333,
+  "F2": 46024,
+  "P2": 1,
+  "TNPS ACTUAL": 0.6,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "YUPANQUI LINGAN VICTOR RENE",
+  "F1": 46048,
+  "P1": 0.5,
+  "TNPS ACTUAL": 0.5,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "YURIMAR YETZABETH SEVILLA BETANCOURT",
+  "F1": 46025,
+  "P1": 1,
+  "F2": 46024,
+  "P2": 1,
+  "TNPS ACTUAL": 1,
+  "SUPERVISOR DE OPERACIONES": "#N\/A",
+  "MONITOR DE CALIDAD": "#N\/A",
+  "SUB - CAMPAÑA CALIDAD": "#N\/A"
+ },
+ {
+  "ASESOR": "ZAMBRANO CARRASCAL SONIA SOCORRO",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 1,
+  "TNPS ACTUAL": 0.858657243816254,
+  "SUPERVISOR DE OPERACIONES": "SOTELO JARA GERALDINE AMALIA",
+  "MONITOR DE CALIDAD": "PRESENCIAL",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "ZAVALETA CHAVEZ MARCIA BRISA KAMILA",
+  "F1": 46048,
+  "P1": 0.6,
+  "F2": 46047,
+  "P2": 1,
+  "TNPS ACTUAL": 0.837606837606838,
+  "SUPERVISOR DE OPERACIONES": "VASQUEZ SAPAICO KEILA ANAHI",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "GOICOCHEA MESIAS NICOLE STEPHANEA"
+ },
+ {
+  "ASESOR": "ZEGARRA CARPIO ISABEL",
+  "F1": 46048,
+  "P1": 1,
+  "F2": 46046,
+  "P2": 0.6,
+  "TNPS ACTUAL": 0.673267326732673,
+  "SUPERVISOR DE OPERACIONES": "ZAPATA MORALES KATIA SARITA",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "AQUINO LA ROSA FRANCISCO JAVIER"
+ },
+ {
+  "ASESOR": "ZUÑE INFANTE LAURA YESLANY",
+  "F1": 46048,
+  "P1": 0,
+  "F2": 46047,
+  "P2": 0.916666666666667,
+  "TNPS ACTUAL": 0.787644787644788,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ },
+ {
+  "ASESOR": "ZUÑIGA NARVAEZ JULISSA CAROL",
+  "F1": 46045,
+  "P1": 1,
+  "F2": 46044,
+  "P2": 0.833333333333333,
+  "TNPS ACTUAL": 0.865546218487395,
+  "SUPERVISOR DE OPERACIONES": "RAMOS YATACO ANGIE PILAR",
+  "MONITOR DE CALIDAD": "REMOTO",
+  "SUB - CAMPAÑA CALIDAD": "SULCA VEGA JULIO LEONARDO"
+ }
+]; 
+
+        // ---------------------------------------------------------
+        // 2. LÓGICA DEL BUSCADOR Y DASHBOARD
+        // ---------------------------------------------------------
+        
+        let filteredList = []; // Lista filtrada por supervisor/monitor
+        let chartInstance = null;
+        const META = 82;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // Inicializar datos
+            filteredList = rawData; 
+            llenarDropdowns();
+            
+            // ACTIVAR EL BUSCADOR DINÁMICO
+            iniciarBuscadorDinamico();
+        });
+
+        // --- A. LÓGICA DEL BUSCADOR DINÁMICO ---
+        function iniciarBuscadorDinamico() {
+            const input = document.getElementById('inputAsesor');
+            const listContainer = document.getElementById('search-results-list');
+
+            // Evento al escribir
+            input.addEventListener('input', function(e) {
+                const texto = e.target.value.toLowerCase().trim();
+                
+                // Limpiar lista anterior
+                listContainer.innerHTML = '';
+                
+                if (texto.length < 2) { 
+                    listContainer.style.display = 'none';
+                    return; 
+                }
+
+                // Filtrar coincidencias (respetando filtros de supervisor/monitor activos)
+                const coincidencias = filteredList.filter(item => 
+                    item.ASESOR && item.ASESOR.toLowerCase().includes(texto)
+                );
+
+                if (coincidencias.length > 0) {
+                    listContainer.style.display = 'block';
+                    
+                    // Crear elementos de la lista (Máximo 10 resultados para no saturar)
+                    coincidencias.slice(0, 10).forEach(asesor => {
+                        const div = document.createElement('div');
+                        div.className = 'search-suggestion';
+                        div.textContent = asesor.ASESOR;
+                        
+                        // Evento al hacer clic en una sugerencia
+                        div.addEventListener('click', () => {
+                            mostrarDashboard(asesor); // Cargar datos
+                            input.value = asesor.ASESOR; // Poner nombre en input
+                            listContainer.style.display = 'none'; // Ocultar lista
+                        });
+
+                        listContainer.appendChild(div);
+                    });
+                } else {
+                    listContainer.style.display = 'none';
+                }
+            });
+
+            // Ocultar lista si hacen clic fuera
+            document.addEventListener('click', function(e) {
+                if (e.target !== input && e.target !== listContainer) {
+                    listContainer.style.display = 'none';
+                }
+            });
+        }
+
+        // --- B. RESTO DE FUNCIONES (DASHBOARD, FILTROS, FECHAS) ---
+
+        function mostrarDashboard(data) {
+            document.getElementById('dashboard-view').style.display = 'block';
+            
+            // Textos
+            document.getElementById('dispName').textContent = data.ASESOR;
+            document.getElementById('dispSup').textContent = data["SUPERVISOR DE OPERACIONES"] || "N/A";
+            document.getElementById('dispMon').textContent = data["MONITOR DE CALIDAD"] || "N/A";
+
+            // Valores numéricos
+            const tnpsVal = (data["TNPS ACTUAL"] * 100).toFixed(1);
+            const p1Val = (data["P1"] * 100).toFixed(1);
+            const p2Val = (data["P2"] * 100).toFixed(1);
+
+            // Actualizar Gauge
+            renderChart(tnpsVal);
+
+            // Actualizar Historial
+            updateHistory('histP1', 'dateP1', 'scoreP1', data["F1"], p1Val);
+            updateHistory('histP2', 'dateP2', 'scoreP2', data["F2"], p2Val);
+        }
+
+        function updateHistory(rowId, dateId, scoreId, excelDate, scoreVal) {
+            document.getElementById(dateId).textContent = excelDateToJS(excelDate);
+            const scoreEl = document.getElementById(scoreId);
+            const rowEl = document.getElementById(rowId);
+            
+            scoreEl.textContent = scoreVal + "%";
+            
+            // Colores según meta
+            if(parseFloat(scoreVal) >= META) {
+                scoreEl.className = "text-success";
+                rowEl.className = "history-row border-success";
+            } else {
+                scoreEl.className = "text-danger";
+                rowEl.className = "history-row border-danger";
+            }
+        }
+
+        function renderChart(value) {
+            const ctx = document.getElementById('tnpsChart').getContext('2d');
+            const color = value >= META ? '#10b981' : '#ef4444';
+            
+            document.getElementById('valTNPS').textContent = value + "%";
+            document.getElementById('valTNPS').style.color = color;
+            document.getElementById('iconMeta').textContent = value >= META ? '✅' : '⚠️';
+
+            if(chartInstance) chartInstance.destroy();
+
+            chartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Actual', 'Faltante'],
+                    datasets: [{
+                        data: [value, 100 - value],
+                        backgroundColor: [color, '#e2e8f0'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    rotation: -90, circumference: 180, cutout: '75%',
+                    plugins: { legend: {display: false}, tooltip: {enabled: false} }
+                }
+            });
+        }
+
+        function llenarDropdowns() {
+            const sups = [...new Set(rawData.map(d=>d["SUPERVISOR DE OPERACIONES"]))].filter(Boolean).sort();
+            const mons = [...new Set(rawData.map(d=>d["MONITOR DE CALIDAD"]))].filter(Boolean).sort();
+            
+            const sSup = document.getElementById('selectSupervisor');
+            const sMon = document.getElementById('selectMonitor');
+
+            sups.forEach(s => sSup.add(new Option(s, s)));
+            mons.forEach(m => sMon.add(new Option(m, m)));
+        }
+
+        function actualizarFiltros() {
+            const valSup = document.getElementById('selectSupervisor').value;
+            const valMon = document.getElementById('selectMonitor').value;
+
+            // Filtramos la "base de datos" disponible para el buscador
+            filteredList = rawData.filter(d => 
+                (valSup === "" || d["SUPERVISOR DE OPERACIONES"] === valSup) &&
+                (valMon === "" || d["MONITOR DE CALIDAD"] === valMon)
+            );
+
+            // Limpiamos el buscador para evitar confusiones
+            document.getElementById('inputAsesor').value = "";
+            document.getElementById('dashboard-view').style.display = 'none';
+        }
+
+        function excelDateToJS(serial) {
+            if(!serial) return "-";
+            const date = new Date((serial - (25567 + 2)) * 86400 * 1000);
+            return date.toLocaleDateString('es-PE', {day:'2-digit', month:'short', year:'numeric'});
+        }
+    </script>
+</body>
+</html>
